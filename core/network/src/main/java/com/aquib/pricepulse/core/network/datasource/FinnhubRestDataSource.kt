@@ -27,7 +27,10 @@ class FinnhubRestDataSource @Inject constructor(
                     client.newCall(request).execute().use { response ->
                         if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
                         val body = response.body.string()
-                        symbol to gson.fromJson(body, FinnhubQuoteResponseDto::class.java)
+                        val quote = requireNotNull(gson.fromJson(body, FinnhubQuoteResponseDto::class.java)) {
+                            "Missing quote response"
+                        }
+                        symbol to quote
                     }
                 }
                 Result.success(results)

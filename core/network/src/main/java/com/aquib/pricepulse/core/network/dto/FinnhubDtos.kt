@@ -1,26 +1,27 @@
 package com.aquib.pricepulse.core.network.dto
 
 import com.google.gson.annotations.SerializedName
+import java.math.BigDecimal
 
 data class FinnhubTradeDto(
-    @SerializedName("data") val data: List<TradeData> = emptyList(),
-    @SerializedName("type") val type: String = ""
+    @SerializedName("data") val data: List<TradeData?>? = null,
+    @SerializedName("type") val type: String? = null,
 )
 
 data class TradeData(
-    @SerializedName("p") val price: Double,
-    @SerializedName("s") val symbol: String,
-    @SerializedName("t") val timestamp: Long,
-    @SerializedName("v") val volume: Double
+    @SerializedName("p") val price: BigDecimal? = null,
+    @SerializedName("s") val symbol: String? = null,
+    @SerializedName("t") val timestamp: BigDecimal? = null,
+    @SerializedName("v") val volume: BigDecimal? = null,
 )
 
 data class FinnhubQuoteResponseDto(
-    @SerializedName("c") val currentPrice: Double,
-    @SerializedName("d") val change: Double,
-    @SerializedName("dp") val percentChange: Double,
-    @SerializedName("h") val highPrice: Double,
-    @SerializedName("l") val lowPrice: Double,
-    @SerializedName("o") val openPrice: Double,
-    @SerializedName("pc") val previousClose: Double,
-    @SerializedName("t") val timestamp: Long
+    @SerializedName("c") val currentPrice: BigDecimal? = null,
+    @SerializedName("d") val change: BigDecimal? = null,
+    @SerializedName("dp") val percentChange: BigDecimal? = null,
+    @SerializedName("h") val highPrice: BigDecimal? = null,
+    @SerializedName("l") val lowPrice: BigDecimal? = null,
+    @SerializedName("o") val openPrice: BigDecimal? = null,
+    @SerializedName("pc") val previousClose: BigDecimal? = null,
+    @SerializedName("t") val timestamp: BigDecimal? = null,
 )
