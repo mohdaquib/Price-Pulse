@@ -67,6 +67,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.aquib.pricepulse.core.common.ui.ContentState
 import com.aquib.pricepulse.domain.entities.AlertCondition
 import com.aquib.pricepulse.domain.entities.PriceAlert
 import com.aquib.pricepulse.feature.price.state.AppTab
@@ -135,12 +136,12 @@ fun PriceTrackerScreenContent(
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
-            when {
-                uiState.loading && uiState.stocks.isEmpty() -> LoadingState()
-                uiState.error != null                       -> ErrorState(uiState.error)
-                else -> {
+            when (val contentState = uiState.contentState) {
+                ContentState.Loading -> LoadingState()
+                is ContentState.Error -> ErrorState(contentState.message)
+                ContentState.Content -> {
                     val displayedStocks = when (uiState.activeTab) {
-                        AppTab.MARKETS   -> uiState.stocks
+                        AppTab.MARKETS -> uiState.stocks
                         AppTab.WATCHLIST -> uiState.stocks.filter { it.symbol in uiState.watchlist }
                     }
                     when {

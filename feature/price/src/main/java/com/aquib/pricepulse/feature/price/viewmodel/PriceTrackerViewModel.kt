@@ -4,10 +4,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aquib.pricepulse.core.common.config.AppConstants
+import com.aquib.pricepulse.core.common.ui.ContentState
 import com.aquib.pricepulse.domain.repositories.Notifier
 import com.aquib.pricepulse.domain.entities.AlertCondition
 import com.aquib.pricepulse.domain.entities.PriceAlert
 import com.aquib.pricepulse.domain.entities.Stock
+import com.aquib.pricepulse.domain.failures.DataFailure
 import com.aquib.pricepulse.domain.usecases.AddAlertUseCase
 import com.aquib.pricepulse.domain.usecases.AddToWatchlistUseCase
 import com.aquib.pricepulse.domain.usecases.CheckAlertsUseCase
@@ -25,6 +27,7 @@ import com.aquib.pricepulse.feature.price.state.AppTab
 import com.aquib.pricepulse.feature.price.state.PriceTrackerUiState
 import com.aquib.pricepulse.feature.price.state.StockUiModel
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,7 +75,9 @@ class PriceTrackerViewModel @Inject constructor(
             .onEach { result ->
                 result.onSuccess { stock -> updateStockData(stock) }
                     .onFailure { error ->
-                        _uiState.update { it.copy(error = "Update error: ${error.message}") }
+                        _uiState.update {
+                            it.copy(contentState = error.toContentError("Update error: "))
+                        }
                     }
             }
             .launchIn(viewModelScope)
@@ -108,12 +113,11 @@ class PriceTrackerViewModel @Inject constructor(
                         stocks = cached.map { it.toUiModel() }.sortedByDescending { it.price },
                         isOffline = true,
                         cacheTimestamp = timestamp,
-                        loading = false,
-                        error = null,
+                        contentState = ContentState.Content,
                     )
                 }
             } else {
-                _uiState.update { it.copy(loading = true, error = null) }
+                _uiState.update { it.copy(contentState = ContentState.Loading) }
             }
 
             // Phase 2: fetch fresh data from REST — replaces cache on success
@@ -128,24 +132,31 @@ class PriceTrackerViewModel @Inject constructor(
                             stocks = stocks.map { it.toUiModel() }.sortedByDescending { it.price },
                             isOffline = false,
                             cacheTimestamp = null,
-                            loading = false,
-                            error = null,
+                            contentState = ContentState.Content,
                         )
                     }
                 } else {
                     _uiState.update { state ->
-                        state.copy(
-                            loading = false,
-                            error = if (state.stocks.isEmpty()) "No data available" else null,
-                        )
+                        if (state.stocks.isEmpty()) {
+                            val failure = DataFailure.Unknown(IllegalStateException("No data available"))
+                            state.copy(
+                                contentState = ContentState.Error(
+                                    failure = failure,
+                                    message = failure.message.orEmpty(),
+                                )
+                            )
+                        } else {
+                            state.copy(contentState = ContentState.Content)
+                        }
                     }
                 }
             }.onFailure { error ->
                 _uiState.update { state ->
-                    state.copy(
-                        loading = false,
-                        error = if (state.stocks.isEmpty()) "Failed to load stocks: ${error.message}" else null,
-                    )
+                    if (state.stocks.isEmpty()) {
+                        state.copy(contentState = error.toContentError("Failed to load stocks: "))
+                    } else {
+                        state.copy(contentState = ContentState.Content)
+                    }
                 }
             }
         }
@@ -156,7 +167,7 @@ class PriceTrackerViewModel @Inject constructor(
     }
 
     private fun startFeed() {
-        _uiState.update { it.copy(isRunning = true, error = null) }
+        _uiState.update { it.copy(isRunning = true, contentState = ContentState.Content) }
         viewModelScope.launch {
             manageConnectionUseCase.connect()
             watchSymbolsUseCase.subscribe(AppConstants.STOCK_SYMBOLS)
@@ -272,7 +283,7 @@ class PriceTrackerViewModel @Inject constructor(
     }
 
     fun clearError() {
-        _uiState.update { it.copy(error = null) }
+        _uiState.update { it.copy(contentState = ContentState.Content) }
     }
 
     fun refresh() {
@@ -282,6 +293,15 @@ class PriceTrackerViewModel @Inject constructor(
     override fun onCleared() {
         stopFeed()
         super.onCleared()
+    }
+
+    private fun Throwable.toContentError(prefix: String): ContentState.Error<DataFailure> {
+        if (this is CancellationException) throw this
+        val failure = this as? DataFailure ?: DataFailure.Unknown(this)
+        return ContentState.Error(
+            failure = failure,
+            message = "$prefix${failure.message}",
+        )
     }
 
     private fun Stock.toUiModel(): StockUiModel = StockUiModel(

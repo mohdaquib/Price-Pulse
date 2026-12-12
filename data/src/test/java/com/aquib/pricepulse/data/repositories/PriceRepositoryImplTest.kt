@@ -4,20 +4,26 @@ import com.google.gson.Gson
 import com.aquib.pricepulse.core.network.datasource.FinnhubRestDataSource
 import com.aquib.pricepulse.core.network.datasource.WebSocketDataSource
 import com.aquib.pricepulse.core.network.dto.FinnhubQuoteResponseDto
+import com.aquib.pricepulse.core.network.error.HttpStatusException
 import com.aquib.pricepulse.data.local.StockCacheDataSource
 import com.aquib.pricepulse.domain.entities.Stock
+import com.aquib.pricepulse.domain.failures.DataFailure
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 
@@ -71,17 +77,54 @@ class PriceRepositoryImplTest {
             )
         )
 
-        assertTrue(repo.getStocks(listOf("AAPL", "GOOG")).isFailure)
+        val failure = repo.getStocks(listOf("AAPL", "GOOG")).exceptionOrNull()
+        assertTrue(failure is DataFailure.Parse)
         coVerify(exactly = 0) { stockCacheDataSource.save(any()) }
     }
 
     @Test
-    fun `getStocks returns failure when REST call fails`() = runTest {
-        coEvery { restDataSource.getQuotes(any()) } returns Result.failure(RuntimeException("network error"))
+    fun `getStocks maps IO failures to connectivity failures`() = runTest {
+        coEvery { restDataSource.getQuotes(any()) } returns Result.failure(IOException("offline"))
 
-        val result = repo.getStocks(listOf("AAPL"))
+        val failure = repo.getStocks(listOf("AAPL")).exceptionOrNull()
 
-        assertTrue(result.isFailure)
+        assertTrue(failure is DataFailure.Connectivity)
+    }
+
+    @Test
+    fun `getStocks maps HTTP 429 to rate limited failure with retry delay`() = runTest {
+        coEvery { restDataSource.getQuotes(any()) } returns Result.failure(
+            HttpStatusException(statusCode = 429, retryAfterSeconds = 30)
+        )
+
+        val failure = repo.getStocks(listOf("AAPL")).exceptionOrNull()
+
+        assertTrue(failure is DataFailure.RateLimited)
+        assertEquals(30L, (failure as DataFailure.RateLimited).retryAfterSeconds)
+    }
+
+    @Test
+    fun `getStocks maps unexpected failures to unknown failures`() = runTest {
+        coEvery { restDataSource.getQuotes(any()) } returns Result.failure(
+            RuntimeException("unexpected")
+        )
+
+        val failure = repo.getStocks(listOf("AAPL")).exceptionOrNull()
+
+        assertTrue(failure is DataFailure.Unknown)
+    }
+
+    @Test
+    fun `getStocks rethrows cancellation`() = runTest {
+        val cancellation = CancellationException("cancelled")
+        coEvery { restDataSource.getQuotes(any()) } returns Result.failure(cancellation)
+
+        try {
+            repo.getStocks(listOf("AAPL"))
+            fail("Expected cancellation")
+        } catch (actual: CancellationException) {
+            assertSame(cancellation, actual)
+        }
     }
 
     @Test
@@ -140,7 +183,7 @@ class PriceRepositoryImplTest {
         runCurrent()
 
         assertTrue(results.isNotEmpty())
-        assertTrue(results[0].isFailure)
+        assertTrue(results[0].exceptionOrNull() is DataFailure.Parse)
         job.cancel()
     }
 
