@@ -9,7 +9,7 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.aquib.pricepulse.core.network.datasource.FinnhubRestDataSource
+import com.aquib.pricepulse.core.network.datasource.QuoteDataSource
 import com.aquib.pricepulse.data.local.AlertDataSource
 import com.aquib.pricepulse.data.mapper.toDomain
 import com.aquib.pricepulse.data.mapper.toStock
@@ -28,7 +28,7 @@ class AlertCheckWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted params: WorkerParameters,
     private val alertDataSource: AlertDataSource,
-    private val restDataSource: FinnhubRestDataSource,
+    private val restDataSource: QuoteDataSource,
     private val notificationHelper: NotificationHelper
 ) : CoroutineWorker(appContext, params) {
 

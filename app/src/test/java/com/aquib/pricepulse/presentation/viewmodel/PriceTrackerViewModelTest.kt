@@ -3,6 +3,7 @@ package com.aquib.pricepulse.presentation.viewmodel
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import androidx.compose.ui.graphics.Color
 import com.aquib.pricepulse.MainDispatcherRule
+import com.aquib.pricepulse.TestDispatcherProvider
 import com.aquib.pricepulse.core.common.ui.ContentState
 import com.aquib.pricepulse.domain.entities.AlertCondition
 import com.aquib.pricepulse.domain.entities.PriceAlert
@@ -117,6 +118,7 @@ class PriceTrackerViewModelTest {
         checkAlertsUseCase = checkAlertsUseCase,
         notifier = notifier,
         observeOrderBookUseCase = observeOrderBookUseCase,
+        dispatchers = TestDispatcherProvider(mainDispatcherRule.testDispatcher),
     )
 
     // ── Loading and initial data ─────────────────────────────────────────────
