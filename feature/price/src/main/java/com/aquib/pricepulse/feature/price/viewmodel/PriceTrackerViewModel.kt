@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aquib.pricepulse.core.common.config.AppConstants
 import com.aquib.pricepulse.core.common.ui.ContentState
+import com.aquib.pricepulse.core.common.util.DispatcherProvider
 import com.aquib.pricepulse.domain.repositories.Notifier
 import com.aquib.pricepulse.domain.entities.AlertCondition
 import com.aquib.pricepulse.domain.entities.PriceAlert
@@ -56,6 +57,7 @@ class PriceTrackerViewModel @Inject constructor(
     private val checkAlertsUseCase: CheckAlertsUseCase,
     private val notifier: Notifier,
     private val observeOrderBookUseCase: ObserveOrderBookUseCase,
+    private val dispatchers: DispatcherProvider,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PriceTrackerUiState())
@@ -101,7 +103,7 @@ class PriceTrackerViewModel @Inject constructor(
     }
 
     private fun loadInitialStocks() {
-        viewModelScope.launch {
+        viewModelScope.launch(dispatchers.main) {
             // Phase 1: show cache immediately so the screen is never blank while offline
             val (cached, timestamp) = getCachedStocksUseCase()
             if (cached.isNotEmpty()) {
@@ -168,7 +170,7 @@ class PriceTrackerViewModel @Inject constructor(
 
     private fun startFeed() {
         _uiState.update { it.copy(isRunning = true, contentState = ContentState.Content) }
-        viewModelScope.launch {
+        viewModelScope.launch(dispatchers.main) {
             manageConnectionUseCase.connect()
             watchSymbolsUseCase.subscribe(AppConstants.STOCK_SYMBOLS)
         }
@@ -176,7 +178,7 @@ class PriceTrackerViewModel @Inject constructor(
 
     private fun stopFeed() {
         _uiState.update { it.copy(isRunning = false) }
-        viewModelScope.launch {
+        viewModelScope.launch(dispatchers.main) {
             watchSymbolsUseCase.unsubscribe(AppConstants.STOCK_SYMBOLS)
             manageConnectionUseCase.disconnect()
         }
@@ -206,7 +208,7 @@ class PriceTrackerViewModel @Inject constructor(
         // Check alerts against current in-memory list — no DataStore I/O on every tick
         val triggered = checkAlertsUseCase(_uiState.value.alerts, stock.symbol, stock.price)
         if (triggered.isNotEmpty()) {
-            viewModelScope.launch {
+            viewModelScope.launch(dispatchers.main) {
                 triggered.forEach { alert ->
                     notifier.notify(alert, stock.price)
                     removeAlertUseCase(alert.id)
@@ -214,7 +216,7 @@ class PriceTrackerViewModel @Inject constructor(
             }
         }
 
-        viewModelScope.launch {
+        viewModelScope.launch(dispatchers.main) {
             delay(500)
             _uiState.update { state ->
                 state.copy(stocks = state.stocks.map {
@@ -230,7 +232,7 @@ class PriceTrackerViewModel @Inject constructor(
         _uiState.update { it.copy(selectedSymbol = symbol, orderBook = null) }
         if (symbol != null) {
             val price = _uiState.value.stocks.find { it.symbol == symbol }?.price ?: 0.0
-            orderBookJob = viewModelScope.launch {
+            orderBookJob = viewModelScope.launch(dispatchers.main) {
                 observeOrderBookUseCase(symbol, price).collect { book ->
                     _uiState.update { it.copy(orderBook = book) }
                 }
@@ -239,7 +241,7 @@ class PriceTrackerViewModel @Inject constructor(
     }
 
     fun toggleWatchlist(symbol: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(dispatchers.main) {
             if (_uiState.value.watchlist.contains(symbol)) {
                 removeFromWatchlistUseCase(symbol)
             } else {
@@ -261,7 +263,7 @@ class PriceTrackerViewModel @Inject constructor(
     }
 
     fun addAlert(symbol: String, targetPrice: Double, condition: AlertCondition) {
-        viewModelScope.launch {
+        viewModelScope.launch(dispatchers.main) {
             addAlertUseCase(
                 PriceAlert(
                     id = UUID.randomUUID().toString(),
@@ -275,7 +277,7 @@ class PriceTrackerViewModel @Inject constructor(
     }
 
     fun removeAlert(id: String) {
-        viewModelScope.launch { removeAlertUseCase(id) }
+        viewModelScope.launch(dispatchers.main) { removeAlertUseCase(id) }
     }
 
     fun toggleDarkMode() {

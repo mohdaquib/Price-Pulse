@@ -17,8 +17,8 @@ class FinnhubRestDataSource @Inject constructor(
     private val client: OkHttpClient,
     private val gson: Gson,
     private val dispatchers: DispatcherProvider,
-) {
-    suspend fun getQuotes(symbols: List<String>): Result<List<Pair<String, FinnhubQuoteResponseDto>>> =
+) : QuoteDataSource {
+    override suspend fun getQuotes(symbols: List<String>): Result<List<Pair<String, FinnhubQuoteResponseDto>>> =
         withContext(dispatchers.io) {
             try {
                 val results = symbols.map { symbol ->

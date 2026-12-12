@@ -1,8 +1,6 @@
 package com.aquib.pricepulse.data.repositories
 
 import com.google.gson.Gson
-import com.aquib.pricepulse.core.network.datasource.FinnhubRestDataSource
-import com.aquib.pricepulse.core.network.datasource.WebSocketDataSource
 import com.aquib.pricepulse.core.network.dto.FinnhubQuoteResponseDto
 import com.aquib.pricepulse.core.network.error.HttpStatusException
 import com.aquib.pricepulse.data.local.StockCacheDataSource
@@ -10,9 +8,7 @@ import com.aquib.pricepulse.domain.entities.Stock
 import com.aquib.pricepulse.domain.failures.DataFailure
 import io.mockk.coEvery
 import io.mockk.coVerify
-import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,8 +25,8 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PriceRepositoryImplTest {
-    private lateinit var webSocketDataSource: WebSocketDataSource
-    private lateinit var restDataSource: FinnhubRestDataSource
+    private lateinit var webSocketDataSource: FakeMarketStreamDataSource
+    private lateinit var restDataSource: FakeQuoteDataSource
     private lateinit var stockCacheDataSource: StockCacheDataSource
     private lateinit var messagesFlow: MutableSharedFlow<String>
     private lateinit var repo: PriceRepositoryImpl
@@ -38,12 +34,10 @@ class PriceRepositoryImplTest {
 
     @Before
     fun setUp() {
-        webSocketDataSource = mockk(relaxed = true)
-        restDataSource = mockk(relaxed = true)
+        webSocketDataSource = FakeMarketStreamDataSource()
+        restDataSource = FakeQuoteDataSource()
         stockCacheDataSource = mockk(relaxed = true)
-        messagesFlow = MutableSharedFlow(extraBufferCapacity = 64)
-
-        every { webSocketDataSource.receivedMessages } returns messagesFlow
+        messagesFlow = webSocketDataSource.receivedMessages
 
         repo = PriceRepositoryImpl(webSocketDataSource, restDataSource, gson, stockCacheDataSource)
     }
@@ -54,7 +48,7 @@ class PriceRepositoryImplTest {
             """{"c":150.0,"d":5.0,"dp":3.4,"h":152.0,"l":148.0,"o":149.0,"pc":145.0,"t":0}""",
             FinnhubQuoteResponseDto::class.java,
         )
-        coEvery { restDataSource.getQuotes(any()) } returns Result.success(listOf("AAPL" to dto))
+        restDataSource.result = Result.success(listOf("AAPL" to dto))
 
         val result = repo.getStocks(listOf("AAPL"))
 
@@ -65,12 +59,13 @@ class PriceRepositoryImplTest {
         assertEquals(150.0, stocks[0].price, 0.001)
         assertEquals(5.0, stocks[0].change, 0.001)
         assertEquals(3.4, stocks[0].changePercentage, 0.001)
+        assertEquals(listOf(listOf("AAPL")), restDataSource.requestedSymbols)
         coVerify { stockCacheDataSource.save(stocks) }
     }
 
     @Test
     fun `getStocks rejects a missing price without saving the batch`() = runTest {
-        coEvery { restDataSource.getQuotes(any()) } returns Result.success(
+        restDataSource.result = Result.success(
             listOf(
                 "AAPL" to FinnhubQuoteResponseDto(currentPrice = 150.toBigDecimal()),
                 "GOOG" to FinnhubQuoteResponseDto(),
@@ -84,7 +79,7 @@ class PriceRepositoryImplTest {
 
     @Test
     fun `getStocks maps IO failures to connectivity failures`() = runTest {
-        coEvery { restDataSource.getQuotes(any()) } returns Result.failure(IOException("offline"))
+        restDataSource.result = Result.failure(IOException("offline"))
 
         val failure = repo.getStocks(listOf("AAPL")).exceptionOrNull()
 
@@ -93,7 +88,7 @@ class PriceRepositoryImplTest {
 
     @Test
     fun `getStocks maps HTTP 429 to rate limited failure with retry delay`() = runTest {
-        coEvery { restDataSource.getQuotes(any()) } returns Result.failure(
+        restDataSource.result = Result.failure(
             HttpStatusException(statusCode = 429, retryAfterSeconds = 30)
         )
 
@@ -105,7 +100,7 @@ class PriceRepositoryImplTest {
 
     @Test
     fun `getStocks maps unexpected failures to unknown failures`() = runTest {
-        coEvery { restDataSource.getQuotes(any()) } returns Result.failure(
+        restDataSource.result = Result.failure(
             RuntimeException("unexpected")
         )
 
@@ -117,7 +112,7 @@ class PriceRepositoryImplTest {
     @Test
     fun `getStocks rethrows cancellation`() = runTest {
         val cancellation = CancellationException("cancelled")
-        coEvery { restDataSource.getQuotes(any()) } returns Result.failure(cancellation)
+        restDataSource.result = Result.failure(cancellation)
 
         try {
             repo.getStocks(listOf("AAPL"))
@@ -147,7 +142,7 @@ class PriceRepositoryImplTest {
     @Test
     fun `subscribeToPriceUpdates calculates change relative to previous price from cache`() = runTest {
         val dto = FinnhubQuoteResponseDto(currentPrice = 150.toBigDecimal())
-        coEvery { restDataSource.getQuotes(any()) } returns Result.success(listOf("AAPL" to dto))
+        restDataSource.result = Result.success(listOf("AAPL" to dto))
         repo.getStocks(listOf("AAPL"))
 
         val json = """{"type":"trade","data":[{"p":155.0,"s":"AAPL","t":1234567890,"v":100.0}]}"""
@@ -218,12 +213,12 @@ class PriceRepositoryImplTest {
     @Test
     fun `subscribeToSymbols calls subscribeMultiple on WebSocket`() = runTest {
         repo.subscribeToSymbols(listOf("AAPL", "GOOG"))
-        verify { webSocketDataSource.subscribeMultiple(listOf("AAPL", "GOOG")) }
+        assertEquals(listOf(listOf("AAPL", "GOOG")), webSocketDataSource.subscribedSymbols)
     }
 
     @Test
     fun `unsubscribeFromSymbols calls unsubscribeMultiple on WebSocket`() = runTest {
         repo.unsubscribeFromSymbols(listOf("AAPL"))
-        verify { webSocketDataSource.unsubscribeMultiple(listOf("AAPL")) }
+        assertEquals(listOf(listOf("AAPL")), webSocketDataSource.unsubscribedSymbols)
     }
 }

@@ -1,7 +1,7 @@
 package com.aquib.pricepulse.data.repositories
 
-import com.aquib.pricepulse.core.network.datasource.FinnhubRestDataSource
-import com.aquib.pricepulse.core.network.datasource.WebSocketDataSource
+import com.aquib.pricepulse.core.network.datasource.MarketStreamDataSource
+import com.aquib.pricepulse.core.network.datasource.QuoteDataSource
 import com.aquib.pricepulse.core.network.dto.FinnhubTradeDto
 import com.aquib.pricepulse.data.local.StockCacheDataSource
 import com.aquib.pricepulse.data.mapper.toDataFailure
@@ -19,8 +19,8 @@ import javax.inject.Singleton
 
 @Singleton
 class PriceRepositoryImpl @Inject constructor(
-    private val webSocketDataSource: WebSocketDataSource,
-    private val restDataSource: FinnhubRestDataSource,
+    private val webSocketDataSource: MarketStreamDataSource,
+    private val restDataSource: QuoteDataSource,
     private val gson: Gson,
     private val stockCacheDataSource: StockCacheDataSource,
 ) : PriceRepository {

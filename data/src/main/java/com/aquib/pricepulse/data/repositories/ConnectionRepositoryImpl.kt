@@ -1,6 +1,6 @@
 package com.aquib.pricepulse.data.repositories
 
-import com.aquib.pricepulse.core.network.datasource.WebSocketDataSource
+import com.aquib.pricepulse.core.network.datasource.MarketStreamDataSource
 import com.aquib.pricepulse.data.mapper.toDataFailure
 import com.aquib.pricepulse.domain.repositories.ConnectionRepository
 import kotlinx.coroutines.CancellationException
@@ -10,7 +10,7 @@ import javax.inject.Singleton
 
 @Singleton
 class ConnectionRepositoryImpl @Inject constructor(
-    private val webSocketDataSource: WebSocketDataSource,
+    private val webSocketDataSource: MarketStreamDataSource,
 ) : ConnectionRepository {
     override val connectionState: StateFlow<Boolean> = webSocketDataSource.connectionState
 

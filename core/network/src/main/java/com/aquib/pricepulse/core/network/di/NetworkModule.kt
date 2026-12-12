@@ -4,6 +4,9 @@ import android.content.Context
 import com.google.gson.Gson
 import com.aquib.pricepulse.core.common.util.DefaultDispatcherProvider
 import com.aquib.pricepulse.core.common.util.DispatcherProvider
+import com.aquib.pricepulse.core.network.datasource.FinnhubRestDataSource
+import com.aquib.pricepulse.core.network.datasource.MarketStreamDataSource
+import com.aquib.pricepulse.core.network.datasource.QuoteDataSource
 import com.aquib.pricepulse.core.network.datasource.WebSocketDataSource
 import dagger.Module
 import dagger.Provides
@@ -43,6 +46,18 @@ object NetworkModule {
     @Singleton
     fun provideWebSocketDataSource(
         @ApplicationContext context: Context,
-        scope: CoroutineScope
+        scope: CoroutineScope,
     ): WebSocketDataSource = WebSocketDataSource(scope, context)
+
+    @Provides
+    @Singleton
+    fun provideQuoteDataSource(
+        dataSource: FinnhubRestDataSource,
+    ): QuoteDataSource = dataSource
+
+    @Provides
+    @Singleton
+    fun provideMarketStreamDataSource(
+        dataSource: WebSocketDataSource,
+    ): MarketStreamDataSource = dataSource
 }
