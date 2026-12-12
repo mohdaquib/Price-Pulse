@@ -11,6 +11,8 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.aquib.pricepulse.core.network.datasource.FinnhubRestDataSource
 import com.aquib.pricepulse.data.local.AlertDataSource
+import com.aquib.pricepulse.data.mapper.toDomain
+import com.aquib.pricepulse.data.mapper.toStock
 import com.aquib.pricepulse.data.notification.NotificationHelper
 import com.aquib.pricepulse.domain.entities.AlertCondition
 import dagger.assisted.Assisted
@@ -37,7 +39,16 @@ class AlertCheckWorker @AssistedInject constructor(
 
         val symbols = active.map { it.symbol }.distinct()
         val quotes = restDataSource.getQuotes(symbols).getOrNull() ?: return Result.success()
-        val priceMap = quotes.associate { (symbol, dto) -> symbol to dto.currentPrice }
+        val priceMap = buildMap {
+            for ((symbol, dto) in quotes) {
+                val stock = try {
+                    dto.toDomain(symbol).toStock()
+                } catch (_: IllegalArgumentException) {
+                    continue
+                }
+                put(stock.symbol, stock.price)
+            }
+        }
 
         active.forEach { alert ->
             val price = priceMap[alert.symbol] ?: return@forEach

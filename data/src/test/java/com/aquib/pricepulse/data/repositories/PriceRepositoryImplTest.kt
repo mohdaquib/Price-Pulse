@@ -44,10 +44,9 @@ class PriceRepositoryImplTest {
 
     @Test
     fun `getStocks success maps DTOs to Stock list and saves to cache`() = runTest {
-        val dto = FinnhubQuoteResponseDto(
-            currentPrice = 150.0, change = 5.0, percentChange = 3.4,
-            highPrice = 152.0, lowPrice = 148.0, openPrice = 149.0,
-            previousClose = 145.0, timestamp = 0L
+        val dto = gson.fromJson(
+            """{"c":150.0,"d":5.0,"dp":3.4,"h":152.0,"l":148.0,"o":149.0,"pc":145.0,"t":0}""",
+            FinnhubQuoteResponseDto::class.java,
         )
         coEvery { restDataSource.getQuotes(any()) } returns Result.success(listOf("AAPL" to dto))
 
@@ -61,6 +60,19 @@ class PriceRepositoryImplTest {
         assertEquals(5.0, stocks[0].change, 0.001)
         assertEquals(3.4, stocks[0].changePercentage, 0.001)
         coVerify { stockCacheDataSource.save(stocks) }
+    }
+
+    @Test
+    fun `getStocks rejects a missing price without saving the batch`() = runTest {
+        coEvery { restDataSource.getQuotes(any()) } returns Result.success(
+            listOf(
+                "AAPL" to FinnhubQuoteResponseDto(currentPrice = 150.toBigDecimal()),
+                "GOOG" to FinnhubQuoteResponseDto(),
+            )
+        )
+
+        assertTrue(repo.getStocks(listOf("AAPL", "GOOG")).isFailure)
+        coVerify(exactly = 0) { stockCacheDataSource.save(any()) }
     }
 
     @Test
@@ -91,11 +103,7 @@ class PriceRepositoryImplTest {
 
     @Test
     fun `subscribeToPriceUpdates calculates change relative to previous price from cache`() = runTest {
-        val dto = FinnhubQuoteResponseDto(
-            currentPrice = 150.0, change = 0.0, percentChange = 0.0,
-            highPrice = 150.0, lowPrice = 150.0, openPrice = 150.0,
-            previousClose = 150.0, timestamp = 0L
-        )
+        val dto = FinnhubQuoteResponseDto(currentPrice = 150.toBigDecimal())
         coEvery { restDataSource.getQuotes(any()) } returns Result.success(listOf("AAPL" to dto))
         repo.getStocks(listOf("AAPL"))
 
@@ -133,6 +141,23 @@ class PriceRepositoryImplTest {
 
         assertTrue(results.isNotEmpty())
         assertTrue(results[0].isFailure)
+        job.cancel()
+    }
+
+    @Test
+    fun `missing trade price emits failure and preserves the previous price`() = runTest {
+        val results = mutableListOf<Result<Stock>>()
+        val job = launch { repo.subscribeToPriceUpdates().collect { results.add(it) } }
+        runCurrent()
+
+        messagesFlow.emit("""{"type":"trade","data":[{"s":"AAPL","p":150}]}""")
+        messagesFlow.emit("""{"type":"trade","data":[{"s":"AAPL","p":null}]}""")
+        messagesFlow.emit("""{"type":"trade","data":[{"s":"AAPL","p":155}]}""")
+        runCurrent()
+
+        assertEquals(3, results.size)
+        assertTrue(results[1].isFailure)
+        assertEquals(5.0, results[2].getOrThrow().change, 0.0)
         job.cancel()
     }
 
