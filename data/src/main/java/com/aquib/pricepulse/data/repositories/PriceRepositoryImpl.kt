@@ -4,11 +4,13 @@ import com.aquib.pricepulse.core.network.datasource.FinnhubRestDataSource
 import com.aquib.pricepulse.core.network.datasource.WebSocketDataSource
 import com.aquib.pricepulse.core.network.dto.FinnhubTradeDto
 import com.aquib.pricepulse.data.local.StockCacheDataSource
+import com.aquib.pricepulse.data.mapper.toDataFailure
 import com.aquib.pricepulse.data.mapper.toDomain
 import com.aquib.pricepulse.data.mapper.toStock
 import com.aquib.pricepulse.domain.entities.Stock
 import com.aquib.pricepulse.domain.repositories.PriceRepository
 import com.google.gson.Gson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -38,10 +40,12 @@ class PriceRepositoryImpl @Inject constructor(
                     if (sortedStocks.isNotEmpty()) stockCacheDataSource.save(sortedStocks)
                     Result.success(sortedStocks)
                 },
-                onFailure = { Result.failure(it) }
+                onFailure = { Result.failure(it.toDataFailure()) }
             )
-        } catch (e: Exception) {
-            Result.failure(e)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Result.failure(error.toDataFailure())
         }
     }
 
@@ -61,23 +65,29 @@ class PriceRepositoryImpl @Inject constructor(
                 val stock = trade.toStock(priceCache[trade.symbol])
                 priceCache[stock.symbol] = stock.price
                 Result.success(stock)
-            } catch (e: Exception) {
-                Result.failure<Stock>(e)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Result.failure<Stock>(error.toDataFailure())
             }
         }.filterNotNull()
 
     override suspend fun subscribeToSymbols(symbols: List<String>): Result<Unit> = try {
         webSocketDataSource.subscribeMultiple(symbols)
         Result.success(Unit)
-    } catch (e: Exception) {
-        Result.failure(e)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        Result.failure(error.toDataFailure())
     }
 
     override suspend fun unsubscribeFromSymbols(symbols: List<String>): Result<Unit> = try {
         webSocketDataSource.unsubscribeMultiple(symbols)
         Result.success(Unit)
-    } catch (e: Exception) {
-        Result.failure(e)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        Result.failure(error.toDataFailure())
     }
 
     override suspend fun getCachedStocks(): Pair<List<Stock>, Long?> = stockCacheDataSource.load()
