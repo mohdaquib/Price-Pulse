@@ -4,6 +4,8 @@ import com.google.gson.Gson
 import com.aquib.pricepulse.core.common.util.DispatcherProvider
 import com.aquib.pricepulse.core.network.config.NetworkConstants
 import com.aquib.pricepulse.core.network.dto.FinnhubQuoteResponseDto
+import com.aquib.pricepulse.core.network.error.HttpStatusException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -15,8 +17,8 @@ class FinnhubRestDataSource @Inject constructor(
     private val client: OkHttpClient,
     private val gson: Gson,
     private val dispatchers: DispatcherProvider,
-) {
-    suspend fun getQuotes(symbols: List<String>): Result<List<Pair<String, FinnhubQuoteResponseDto>>> =
+) : QuoteDataSource {
+    override suspend fun getQuotes(symbols: List<String>): Result<List<Pair<String, FinnhubQuoteResponseDto>>> =
         withContext(dispatchers.io) {
             try {
                 val results = symbols.map { symbol ->
@@ -25,14 +27,24 @@ class FinnhubRestDataSource @Inject constructor(
                         .build()
 
                     client.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
+                        if (!response.isSuccessful) {
+                            throw HttpStatusException(
+                                statusCode = response.code,
+                                retryAfterSeconds = response.header("Retry-After")?.toLongOrNull(),
+                            )
+                        }
                         val body = response.body.string()
-                        symbol to gson.fromJson(body, FinnhubQuoteResponseDto::class.java)
+                        val quote = requireNotNull(gson.fromJson(body, FinnhubQuoteResponseDto::class.java)) {
+                            "Missing quote response"
+                        }
+                        symbol to quote
                     }
                 }
                 Result.success(results)
-            } catch (e: Exception) {
-                Result.failure(e)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Result.failure(error)
             }
         }
 }

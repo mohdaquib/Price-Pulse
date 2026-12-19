@@ -3,9 +3,12 @@ package com.aquib.pricepulse.presentation.viewmodel
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import androidx.compose.ui.graphics.Color
 import com.aquib.pricepulse.MainDispatcherRule
+import com.aquib.pricepulse.TestDispatcherProvider
+import com.aquib.pricepulse.core.common.ui.ContentState
 import com.aquib.pricepulse.domain.entities.AlertCondition
 import com.aquib.pricepulse.domain.entities.PriceAlert
 import com.aquib.pricepulse.domain.entities.Stock
+import com.aquib.pricepulse.domain.failures.DataFailure
 import com.aquib.pricepulse.domain.repositories.Notifier
 import com.aquib.pricepulse.domain.usecases.AddAlertUseCase
 import com.aquib.pricepulse.domain.usecases.AddToWatchlistUseCase
@@ -39,6 +42,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -114,6 +118,7 @@ class PriceTrackerViewModelTest {
         checkAlertsUseCase = checkAlertsUseCase,
         notifier = notifier,
         observeOrderBookUseCase = observeOrderBookUseCase,
+        dispatchers = TestDispatcherProvider(mainDispatcherRule.testDispatcher),
     )
 
     // ── Loading and initial data ─────────────────────────────────────────────
@@ -127,7 +132,7 @@ class PriceTrackerViewModelTest {
 
         val vm = createViewModel()
         // Cache was empty → loading=true; REST is pending (delay not yet advanced)
-        assertTrue(vm.uiState.value.loading)
+        assertSame(ContentState.Loading, vm.uiState.value.contentState)
     }
 
     @Test
@@ -170,17 +175,34 @@ class PriceTrackerViewModelTest {
         val vm = createViewModel()
         advanceUntilIdle()
 
-        assertNull(vm.uiState.value.error)
+        assertSame(ContentState.Content, vm.uiState.value.contentState)
     }
 
     @Test
-    fun `REST failure without cache shows error message`() = runTest {
-        coEvery { getInitialStocksUseCase(any()) } returns Result.failure(RuntimeException("no network"))
+    fun `REST connectivity failure without cache exposes typed error state`() = runTest {
+        val failure = DataFailure.Connectivity()
+        coEvery { getInitialStocksUseCase(any()) } returns Result.failure(failure)
 
         val vm = createViewModel()
         advanceUntilIdle()
 
-        assertNotNull(vm.uiState.value.error)
+        val contentState = vm.uiState.value.contentState
+        assertTrue(contentState is ContentState.Error)
+        assertSame(failure, (contentState as ContentState.Error).failure)
+        assertTrue(contentState.message.startsWith("Failed to load stocks:"))
+    }
+
+    @Test
+    fun `REST rate limit failure exposes retry information`() = runTest {
+        val failure = DataFailure.RateLimited(retryAfterSeconds = 30)
+        coEvery { getInitialStocksUseCase(any()) } returns Result.failure(failure)
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        val contentState = vm.uiState.value.contentState as ContentState.Error
+        assertSame(failure, contentState.failure)
+        assertTrue(contentState.message.contains("30 seconds"))
     }
 
     // ── Feed toggle ──────────────────────────────────────────────────────────
@@ -253,6 +275,20 @@ class PriceTrackerViewModelTest {
 
         val stock = vm.uiState.value.stocks.find { it.symbol == "AAPL" }
         assertNull(stock!!.flashColor)
+    }
+
+    @Test
+    fun `price update parse failure exposes typed error state`() = runTest {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        val failure = DataFailure.Parse(IllegalArgumentException("bad trade"))
+
+        priceUpdatesFlow.emit(Result.failure(failure))
+
+        val contentState = vm.uiState.value.contentState
+        assertTrue(contentState is ContentState.Error)
+        assertSame(failure, (contentState as ContentState.Error).failure)
+        assertTrue(contentState.message.startsWith("Update error:"))
     }
 
     // ── Alert triggering ─────────────────────────────────────────────────────
@@ -361,10 +397,10 @@ class PriceTrackerViewModelTest {
         val vm = createViewModel()
         advanceUntilIdle()
 
-        assertNotNull(vm.uiState.value.error)
+        assertTrue(vm.uiState.value.contentState is ContentState.Error)
         vm.clearError()
 
-        assertNull(vm.uiState.value.error)
+        assertSame(ContentState.Content, vm.uiState.value.contentState)
     }
 
     @Test

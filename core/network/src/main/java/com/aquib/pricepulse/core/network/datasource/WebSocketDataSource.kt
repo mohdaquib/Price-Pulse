@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class WebSocketDataSource(
     private val scope: CoroutineScope,
     context: Context,
-) {
+) : MarketStreamDataSource {
     private val appContext = context.applicationContext
 
     // pingInterval tells OkHttp to send a WebSocket ping frame every 30 s.
@@ -50,16 +50,16 @@ class WebSocketDataSource(
         Collections.synchronizedSet(mutableSetOf())
 
     private val _connectionState = MutableStateFlow(false)
-    val connectionState: StateFlow<Boolean> = _connectionState
+    override val connectionState: StateFlow<Boolean> = _connectionState
 
     private val messageBuffer = WebSocketMessageBuffer()
-    val receivedMessages: SharedFlow<String> = messageBuffer.messages
+    override val receivedMessages: SharedFlow<String> = messageBuffer.messages
 
     init {
         registerNetworkCallback()
     }
 
-    fun connect() {
+    override fun connect() {
         shouldReconnect.set(true)
         if (_connectionState.value || isConnecting.get()) return
         connectInternal()
@@ -75,10 +75,10 @@ class WebSocketDataSource(
         send(String.format(NetworkConstants.UNSUBSCRIBE_MESSAGE, symbol))
     }
 
-    fun subscribeMultiple(symbols: List<String>) = symbols.forEach { subscribe(it) }
-    fun unsubscribeMultiple(symbols: List<String>) = symbols.forEach { unsubscribe(it) }
+    override fun subscribeMultiple(symbols: List<String>) = symbols.forEach { subscribe(it) }
+    override fun unsubscribeMultiple(symbols: List<String>) = symbols.forEach { unsubscribe(it) }
 
-    fun disconnect() {
+    override fun disconnect() {
         shouldReconnect.set(false)
         reconnectJob?.cancel()
         reconnectJob = null
